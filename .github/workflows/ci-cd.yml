@@ -53,6 +53,15 @@ jobs:
       - name: Validate Docker Compose configuration
         run: docker compose config --quiet
 
+      - name: Validate Grafana dashboard JSON
+        run: node -e "JSON.parse(require('fs').readFileSync('monitoring/grafana/dashboards/service-red.json', 'utf8')); console.log('Dashboard JSON OK')"
+
+      - name: Validate and unit-test Prometheus config & alert rules
+        run: |
+          docker run --rm --entrypoint promtool -v "${PWD}/monitoring:/etc/prometheus:ro" prom/prometheus:v3.2.1 check config /etc/prometheus/prometheus.yml
+          docker run --rm --entrypoint promtool -v "${PWD}/monitoring:/etc/prometheus:ro" prom/prometheus:v3.2.1 check rules /etc/prometheus/alerts.yml
+          docker run --rm --entrypoint promtool -v "${PWD}/monitoring:/etc/prometheus:ro" prom/prometheus:v3.2.1 test rules /etc/prometheus/alerts.test.yml
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
