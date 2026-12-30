@@ -1,4 +1,15 @@
 /**
+ * Captures req.baseUrl while inside a mounted Express router so error responses
+ * handled outside the router still record the full route prefix in metrics.
+ */
+export function preserveBaseUrl(req, _res, next) {
+  if (req.baseUrl) {
+    req.matchedBaseUrl = req.baseUrl;
+  }
+  next();
+}
+
+/**
  * Derives a low-cardinality route label from an Express request.
  * Uses matched route patterns instead of raw URLs to prevent metric cardinality explosion.
  *
@@ -10,7 +21,7 @@ export function resolveRouteLabel(req) {
     return 'unmatched';
   }
 
-  const baseUrl = req.baseUrl || '';
+  const baseUrl = req.matchedBaseUrl || req.baseUrl || '';
   const routePath = req.route.path;
   const combined = `${baseUrl}${routePath}`;
 
