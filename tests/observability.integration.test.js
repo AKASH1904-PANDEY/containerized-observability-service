@@ -182,7 +182,7 @@ describe('Observability integration (health probes + Prometheus /metrics)', () =
       // RED: Duration histogram series
       assert.match(
         body,
-        /^http_request_duration_seconds_bucket\{[^}]*method="GET",route="\/api\/v1\/items",status_code="200",le="\+Inf"[^}]*\} 1$/m,
+        /^http_request_duration_seconds_bucket\{(?=[^}]*le="\+Inf")(?=[^}]*method="GET")(?=[^}]*route="\/api\/v1\/items")(?=[^}]*status_code="200")[^}]*\} 1$/m,
       );
       assert.match(
         body,
