@@ -1,9 +1,11 @@
 import express from 'express';
 import { requestIdMiddleware } from './middleware/requestId.js';
 import { requestLoggerMiddleware } from './middleware/requestLogger.js';
+import { metricsMiddleware } from './middleware/metrics.js';
 import { createErrorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { createHealthRouter } from './routes/health.js';
 import { createItemsRouter } from './routes/items.js';
+import { createMetricsRouter } from './routes/metrics.js';
 
 /**
  * Builds and configures the Express application with injectable dependencies
@@ -14,13 +16,17 @@ import { createItemsRouter } from './routes/items.js';
  * @param {ReturnType<import('./services/logger.js').createLogger>} options.logger
  * @param {ReturnType<import('./services/lifecycle.js').createLifecycle>} options.lifecycle
  * @param {ReturnType<import('./services/itemService.js').createItemService>} options.itemService
+ * @param {ReturnType<import('./metrics/registry.js').createMetricsRegistry>} [options.metrics]
  */
-export function createApp({ config, logger, lifecycle, itemService }) {
+export function createApp({ config, logger, lifecycle, itemService, metrics }) {
   const app = express();
 
   app.disable('x-powered-by');
   app.use(requestIdMiddleware({ headerName: config.requestIdHeader }));
   app.use(requestLoggerMiddleware({ logger }));
+  if (metrics) {
+    app.use(metricsMiddleware({ metrics }));
+  }
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/', (_req, res) => {
@@ -31,12 +37,16 @@ export function createApp({ config, logger, lifecycle, itemService }) {
       endpoints: {
         live: '/health/live',
         ready: '/health/ready',
+        ...(metrics ? { metrics: '/metrics' } : {}),
         items: '/api/v1/items',
       },
     });
   });
 
   app.use('/health', createHealthRouter({ config, lifecycle }));
+  if (metrics) {
+    app.use('/metrics', createMetricsRouter({ metrics }));
+  }
   app.use('/api/v1/items', createItemsRouter({ itemService }));
 
   app.use(notFoundHandler);
