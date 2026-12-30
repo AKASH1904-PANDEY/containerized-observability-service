@@ -1,0 +1,89 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'up{job="observability-service", instance="app:3000"}'
+        values: '0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 15s
+        alertname: ServiceDown
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: ServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: containerized-observability-service
+              job: observability-service
+              instance: app:3000
+            exp_annotations:
+              summary: 'Observability service scrape target is down'
+              description: 'Prometheus cannot scrape app:3000 (job=observability-service) for more than 30 seconds.'
+
+  - interval: 15s
+    input_series:
+      - series: 'service_ready{job="observability-service", instance="app:3000"}'
+        values: '0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ServiceNotReady
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: containerized-observability-service
+              job: observability-service
+              instance: app:3000
+            exp_annotations:
+              summary: 'Service readiness probe is reporting not ready'
+              description: 'Instance app:3000 has reported service_ready=0 for more than 30 seconds (initializing or shutting down).'
+
+  - interval: 15s
+    input_series:
+      - series: 'http_requests_total{job="observability-service", method="GET", route="/api/v1/items", status_code="500"}'
+        values: '0+2x32'
+      - series: 'http_requests_total{job="observability-service", method="GET", route="/api/v1/items", status_code="200"}'
+        values: '0+8x32'
+      - series: 'http_request_errors_total{job="observability-service", method="GET", route="/api/v1/items", status_code="500", error_type="server"}'
+        values: '0+2x32'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: containerized-observability-service
+            exp_annotations:
+              summary: 'High HTTP 5xx server error rate (> 5%)'
+              description: 'Server error rate is 20% over the last 5 minutes.'
+
+  - interval: 15s
+    input_series:
+      - series: 'http_requests_total{job="observability-service", method="GET", route="/api/v1/items", status_code="200"}'
+        values: '0+8x32'
+      - series: 'http_request_errors_total{job="observability-service", method="GET", route="/api/v1/items", status_code="404", error_type="client"}'
+        values: '0+1x32'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: HighErrorRate
+        exp_alerts: []
+
+  - interval: 15s
+    input_series:
+      - series: 'process_resident_memory_bytes{job="observability-service", instance="app:3000"}'
+        values: '300000000x16'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: HighProcessMemory
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: containerized-observability-service
+              job: observability-service
+              instance: app:3000
+            exp_annotations:
+              summary: 'Node.js RSS memory exceeds 256 MiB'
+              description: 'Resident memory on app:3000 is 286.1MiB (threshold: 256 MiB).'
