@@ -4,6 +4,7 @@ import { loadConfig } from './config/env.js';
 import { createLogger } from './services/logger.js';
 import { createLifecycle } from './services/lifecycle.js';
 import { createItemService } from './services/itemService.js';
+import { createMetricsRegistry } from './metrics/registry.js';
 import { createApp } from './app.js';
 
 /**
@@ -110,8 +111,13 @@ export function startServer({
   }),
   lifecycle = createLifecycle(),
   itemService = createItemService(),
+  metrics = createMetricsRegistry({
+    serviceName: config.serviceName,
+    serviceVersion: config.serviceVersion,
+    lifecycle,
+  }),
 } = {}) {
-  const app = createApp({ config, logger, lifecycle, itemService });
+  const app = createApp({ config, logger, lifecycle, itemService, metrics });
   const server = http.createServer(app);
 
   const shutdown = createShutdownHandler({
@@ -143,7 +149,7 @@ export function startServer({
     process.removeListener('SIGINT', onSigint);
   });
 
-  return { app, server, lifecycle, logger, shutdown };
+  return { app, server, lifecycle, logger, metrics, shutdown };
 }
 
 const isMainModule =
