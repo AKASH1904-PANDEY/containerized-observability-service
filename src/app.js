@@ -1,7 +1,7 @@
 import express from 'express';
 import { requestIdMiddleware } from './middleware/requestId.js';
 import { requestLoggerMiddleware } from './middleware/requestLogger.js';
-import { metricsMiddleware } from './middleware/metrics.js';
+import { metricsMiddleware, preserveBaseUrl } from './middleware/metrics.js';
 import { createErrorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { createHealthRouter } from './routes/health.js';
 import { createItemsRouter } from './routes/items.js';
@@ -43,11 +43,11 @@ export function createApp({ config, logger, lifecycle, itemService, metrics }) {
     });
   });
 
-  app.use('/health', createHealthRouter({ config, lifecycle }));
+  app.use('/health', preserveBaseUrl, createHealthRouter({ config, lifecycle }));
   if (metrics) {
-    app.use('/metrics', createMetricsRouter({ metrics }));
+    app.use('/metrics', preserveBaseUrl, createMetricsRouter({ metrics }));
   }
-  app.use('/api/v1/items', createItemsRouter({ itemService }));
+  app.use('/api/v1/items', preserveBaseUrl, createItemsRouter({ itemService }));
 
   app.use(notFoundHandler);
   app.use(createErrorHandler({ isProduction: config.isProduction, logger }));
