@@ -1,0 +1,36 @@
+# Dependencies (installed cleanly inside builder stage)
+node_modules/
+
+# Version control and CI/CD
+.git/
+.gitignore
+.github/
+
+# Local environment files and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Tests, linting, and local tooling
+tests/
+coverage/
+eslint.config.js
+scripts/
+monitoring/
+
+# Docker and documentation
+Dockerfile
+docker-compose*.yml
+.dockerignore
+*.md
+
+# Logs and temporary artifacts
+logs/
+*.log
+tmp/
+temp/
+*.tmp
+.DS_Store
+Thumbs.db
