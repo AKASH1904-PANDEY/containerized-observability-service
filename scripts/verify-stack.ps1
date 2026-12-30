@@ -2,6 +2,7 @@
 param(
   [string]$AppUrl = 'http://127.0.0.1:3000',
   [string]$PrometheusUrl = 'http://127.0.0.1:9090',
+  [string]$GrafanaUrl = 'http://127.0.0.1:3001',
   [int]$TimeoutSeconds = 90,
   [switch]$SkipBuild,
   [switch]$TearDown
@@ -129,6 +130,16 @@ try {
 
   $queryResp = (Invoke-WebRequest -UseBasicParsing -Uri "$PrometheusUrl/api/v1/query?query=http_requests_total" -TimeoutSec 5).Content | ConvertFrom-Json
   Assert-Condition ($queryResp.status -eq 'success' -and $queryResp.data.result.Count -gt 0) "Prometheus ingested $($queryResp.data.result.Count) http_requests_total series"
+
+  Write-Step 'Verifying Prometheus alert rules loaded'
+  $rulesResp = (Invoke-WebRequest -UseBasicParsing -Uri "$PrometheusUrl/api/v1/rules" -TimeoutSec 5).Content | ConvertFrom-Json
+  $alertGroup = $rulesResp.data.groups | Where-Object { $_.name -eq 'observability_service_alerts' } | Select-Object -First 1
+  Assert-Condition ($null -ne $alertGroup -and $alertGroup.rules.Count -ge 6) "Loaded $($alertGroup.rules.Count) alert rules in 'observability_service_alerts'"
+
+  Write-Step 'Waiting for Grafana health'
+  $grafanaHealthResp = Wait-ForHttp200 -Url "$GrafanaUrl/api/health" -TimeoutSec $TimeoutSeconds -Label 'Grafana health'
+  $grafanaHealth = $grafanaHealthResp.Content | ConvertFrom-Json
+  Assert-Condition ($grafanaHealth.database -eq 'ok') "Grafana /api/health database is '$($grafanaHealth.database)'"
 
   Write-Host "`nAll stack checks passed." -ForegroundColor Green
 } finally {
