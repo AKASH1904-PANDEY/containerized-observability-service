@@ -1,0 +1,83 @@
+groups:
+  - name: observability_service_alerts
+    interval: 15s
+    rules:
+      - alert: ServiceDown
+        expr: up{job="observability-service"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          service: containerized-observability-service
+        annotations:
+          summary: 'Observability service scrape target is down'
+          description: 'Prometheus cannot scrape {{ $labels.instance }} (job={{ $labels.job }}) for more than 30 seconds.'
+
+      - alert: ServiceNotReady
+        expr: service_ready{job="observability-service"} == 0
+        for: 30s
+        labels:
+          severity: warning
+          service: containerized-observability-service
+        annotations:
+          summary: 'Service readiness probe is reporting not ready'
+          description: 'Instance {{ $labels.instance }} has reported service_ready=0 for more than 30 seconds (initializing or shutting down).'
+
+      - alert: HighErrorRate
+        expr: >
+          (sum(rate(http_request_errors_total{error_type="server"}[5m]))
+          / clamp_min(sum(rate(http_requests_total[5m])), 1e-9)) > 0.05
+          and sum(rate(http_requests_total[5m])) > 0.1
+        for: 1m
+        labels:
+          severity: critical
+          service: containerized-observability-service
+        annotations:
+          summary: 'High HTTP 5xx server error rate (> 5%)'
+          description: 'Server error rate is {{ $value | humanizePercentage }} over the last 5 minutes.'
+
+      - alert: HighClientErrorRate
+        expr: >
+          (sum(rate(http_request_errors_total{error_type="client"}[5m]))
+          / clamp_min(sum(rate(http_requests_total[5m])), 1e-9)) > 0.20
+          and sum(rate(http_requests_total[5m])) > 0.2
+        for: 2m
+        labels:
+          severity: warning
+          service: containerized-observability-service
+        annotations:
+          summary: 'Elevated HTTP 4xx client error rate (> 20%)'
+          description: 'Client error rate is {{ $value | humanizePercentage }} over the last 5 minutes.'
+
+      - alert: HighLatencyP95
+        expr: >
+          histogram_quantile(
+            0.95,
+            sum by (le, route) (rate(http_request_duration_seconds_bucket[5m]))
+          ) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+          service: containerized-observability-service
+        annotations:
+          summary: 'High p95 HTTP latency on route {{ $labels.route }}'
+          description: 'p95 latency for {{ $labels.route }} is {{ $value | humanizeDuration }} (threshold: 500ms).'
+
+      - alert: HighInFlightRequests
+        expr: sum(http_requests_in_flight) > 50
+        for: 1m
+        labels:
+          severity: warning
+          service: containerized-observability-service
+        annotations:
+          summary: 'High number of concurrent in-flight requests'
+          description: 'Currently {{ $value }} in-flight HTTP requests exceed the saturation threshold (50).'
+
+      - alert: HighProcessMemory
+        expr: process_resident_memory_bytes{job="observability-service"} > 268435456
+        for: 2m
+        labels:
+          severity: warning
+          service: containerized-observability-service
+        annotations:
+          summary: 'Node.js RSS memory exceeds 256 MiB'
+          description: 'Resident memory on {{ $labels.instance }} is {{ $value | humanize1024 }}B (threshold: 256 MiB).'
