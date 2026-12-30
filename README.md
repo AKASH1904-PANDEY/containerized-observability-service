@@ -3,7 +3,8 @@
 [![CI/CD Pipeline](https://github.com/AKASH1904-PANDEY/containerized-observability-service/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/AKASH1904-PANDEY/containerized-observability-service/actions/workflows/ci-cd.yml)
 ![Node.js](https://img.shields.io/badge/Node.js-24%20LTS-339933?logo=node.js&logoColor=white)
 ![Express](https://img.shields.io/badge/Express-5.x-000000?logo=express&logoColor=white)
-![Prometheus](https://img.shields.io/badge/Prometheus-RED%20Metrics-E6522C?logo=prometheus&logoColor=white)
+![Prometheus](https://img.shields.io/badge/Prometheus-RED%20Metrics%20%26%20Alerts-E6522C?logo=prometheus&logoColor=white)
+![Grafana](https://img.shields.io/badge/Grafana-Provisioned%20Dashboard-F46800?logo=grafana&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Multi--Stage%20Alpine-2496ED?logo=docker&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-blue.svg)
 
@@ -29,10 +30,13 @@ flowchart LR
     end
 
     Prometheus["Prometheus (prometheus:9090)"] -- "GET /metrics (10s)" --> Scrape
+    Alerts["Alert Rules (alerts.yml)"] --> Prometheus
+    Grafana["Grafana (grafana:3001)"] -- "PromQL" --> Prometheus
     Logs["Container Logs (json-file rotation)"] <-- "JSON lines + requestId" --- Logger
 
     subgraph CI["GitHub Actions CI/CD"]
-        LintTest["Lint + node --test (coverage)"] --> Build["Buildx Multi-Stage Image"]
+        LintTest["Lint + node --test (coverage)"] --> PromCheck["promtool + Dashboard JSON Check"]
+        PromCheck --> Build["Buildx Multi-Stage Image"]
         Build --> Smoke["Hardened Smoke Test + SIGTERM Check"]
     end
 ```
@@ -71,6 +75,16 @@ containerized-observability-service/
 ├── .github/workflows/
 │   └── ci-cd.yml                          # Lint, tests, Docker build, smoke + SIGTERM check
 ├── monitoring/
+│   ├── grafana/
+│   │   ├── dashboards/
+│   │   │   └── service-red.json           # Pre-built RED, health, and alerts dashboard
+│   │   └── provisioning/
+│   │       ├── dashboards/
+│   │       │   └── dashboards.yml         # Auto-loads dashboard folder
+│   │       └── datasources/
+│   │           └── prometheus.yml         # Auto-provisions Prometheus datasource
+│   ├── alerts.test.yml                    # promtool unit tests for alert rules
+│   ├── alerts.yml                         # Prometheus alerting rules
 │   └── prometheus.yml                     # Local Prometheus scrape configuration
 ├── scripts/
 │   └── verify-stack.ps1                   # End-to-end Docker Compose verification script
@@ -136,15 +150,15 @@ npm run test:coverage
 
 ---
 
-## Docker & Prometheus Stack
+## Docker, Prometheus & Grafana Stack
 
-Start the service and Prometheus together:
+Start the service, Prometheus, and Grafana together:
 
 ```powershell
 docker compose up -d --build
 ```
 
-Run the automated end-to-end verification script (checks health probes, non-root user, CRUD + `X-Request-Id`, `/metrics`, Prometheus scrape target `up`, and ingested series):
+Run the automated end-to-end verification script (checks health probes, non-root user, CRUD + `X-Request-Id`, `/metrics`, Prometheus scrape target `up`, loaded alert rules, and Grafana health):
 
 ```powershell
 .\scripts\verify-stack.ps1
@@ -153,7 +167,28 @@ Run the automated end-to-end verification script (checks health probes, non-root
 ```
 
 - **Service**: `http://127.0.0.1:3000`
-- **Prometheus UI**: `http://127.0.0.1:9090` (Targets: `/targets`)
+- **Prometheus UI**: `http://127.0.0.1:9090` (Targets: `/targets`, Alerts: `/alerts`)
+- **Grafana UI**: `http://127.0.0.1:3001` (default `admin` / `admin`; override via `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD`) — lands directly on **Observability Service — RED & Health**
+
+### Prometheus Alert Rules ([`monitoring/alerts.yml`](monitoring/alerts.yml))
+
+| Alert | Severity | Condition | For |
+| :--- | :--- | :--- | :--- |
+| `ServiceDown` | `critical` | `up{job="observability-service"} == 0` | `30s` |
+| `ServiceNotReady` | `warning` | `service_ready{job="observability-service"} == 0` | `30s` |
+| `HighErrorRate` | `critical` | 5xx error rate `> 5%` (with traffic `> 0.1` req/s) | `1m` |
+| `HighClientErrorRate` | `warning` | 4xx error rate `> 20%` (with traffic `> 0.2` req/s) | `2m` |
+| `HighLatencyP95` | `warning` | Per-route p95 latency `> 500ms` | `2m` |
+| `HighInFlightRequests` | `warning` | Concurrent in-flight requests `> 50` | `1m` |
+| `HighProcessMemory` | `warning` | Node.js RSS memory `> 256 MiB` | `2m` |
+
+Validate and unit-test alert rules locally with `promtool`:
+
+```powershell
+docker run --rm --entrypoint promtool -v "${PWD}/monitoring:/etc/prometheus:ro" prom/prometheus:v3.2.1 check config /etc/prometheus/prometheus.yml
+docker run --rm --entrypoint promtool -v "${PWD}/monitoring:/etc/prometheus:ro" prom/prometheus:v3.2.1 check rules /etc/prometheus/alerts.yml
+docker run --rm --entrypoint promtool -v "${PWD}/monitoring:/etc/prometheus:ro" prom/prometheus:v3.2.1 test rules /etc/prometheus/alerts.test.yml
+```
 
 ### Sample PromQL Queries (RED)
 - **Request Rate (req/s per route)**:
@@ -207,7 +242,7 @@ Every push or pull request to `main` triggers [`.github/workflows/ci-cd.yml`](.g
 1. **Lint & Unit/Integration Tests** (`ubuntu-latest`, Node 24):
    - Runs `npm ci`, `npm run lint`, and `npm run test:coverage`.
 2. **Docker Build & Container Smoke Test** (`needs: lint-and-test`):
-   - Validates `docker-compose.yml` via `docker compose config --quiet`.
+   - Validates `docker-compose.yml` (`docker compose config --quiet`), Grafana dashboard JSON, and Prometheus config/alert rules (`promtool check config`, `check rules`, and `test rules`).
    - Builds the multi-stage image with Buildx and GitHub Actions layer caching.
    - Confirms the image runs as non-root `node` user.
    - Runs the container with production hardening flags (`--read-only`, `--cap-drop ALL`, `no-new-privileges:true`, `--tmpfs /tmp`).
@@ -219,6 +254,6 @@ Every push or pull request to `main` triggers [`.github/workflows/ci-cd.yml`](.g
 ## Future Enhancements
 
 - Add container vulnerability scanning (e.g., Trivy) and optional GHCR image publishing on version tags.
-- Provision a local Grafana service with pre-built RED dashboards.
+- Add Alertmanager routing for firing Prometheus alerts (Slack/email/webhook).
 - Migrate `prom-client` to `@prometheus-io/client`.
 - Replace the in-memory item store with a persistent database and wire its connectivity check into `/health/ready`.
