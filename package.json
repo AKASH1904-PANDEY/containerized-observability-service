@@ -1,0 +1,27 @@
+{
+  "name": "containerized-observability-service",
+  "version": "1.0.0",
+  "description": "Containerized Node.js Express service with structured logging, correlation IDs, Kubernetes-style health probes, Prometheus metrics, and automated CI/CD",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test",
+    "test:coverage": "node --test --experimental-test-coverage",
+    "lint": "eslint src tests"
+  },
+  "keywords": [
+    "nodejs",
+    "express",
+    "observability",
+    "prometheus",
+    "docker",
+    "ci-cd",
+    "health-checks"
+  ],
+  "license": "MIT"
+}
