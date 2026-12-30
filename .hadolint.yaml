@@ -1,0 +1,11 @@
+# Hadolint policy for Dockerfile static security and best-practice checks
+failure-threshold: warning
+
+trustedRegistries:
+  - docker.io
+  - ghcr.io
+
+label-schema:
+  org.opencontainers.image.title: text
+  org.opencontainers.image.description: text
+  org.opencontainers.image.source: url
