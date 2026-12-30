@@ -29,6 +29,23 @@ export function createShutdownHandler({
 }) {
   let shutdownPromise = null;
 
+  const onRequest = (_req, res) => {
+    if (lifecycle.isShuttingDown() && !res.headersSent) {
+      res.setHeader('Connection', 'close');
+    }
+
+    res.on('finish', () => {
+      if (lifecycle.isShuttingDown()) {
+        setImmediate(() => server.closeIdleConnections?.());
+      }
+    });
+  };
+
+  server.on('request', onRequest);
+  server.once('close', () => {
+    server.removeListener('request', onRequest);
+  });
+
   return function shutdown(signal) {
     if (shutdownPromise) {
       logger.warn('Shutdown already in progress; ignoring duplicate signal', { signal });
