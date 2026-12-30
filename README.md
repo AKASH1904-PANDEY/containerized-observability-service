@@ -34,10 +34,11 @@ flowchart LR
     Grafana["Grafana (grafana:3001)"] -- "PromQL" --> Prometheus
     Logs["Container Logs (json-file rotation)"] <-- "JSON lines + requestId" --- Logger
 
-    subgraph CI["GitHub Actions CI/CD"]
-        LintTest["Lint + node --test (coverage)"] --> PromCheck["promtool + Dashboard JSON Check"]
-        PromCheck --> Build["Buildx Multi-Stage Image"]
+    subgraph CI["GitHub Actions DevSecOps CI/CD"]
+        LintTest["Lint + npm audit + node --test"] --> Build["Buildx Image + Trivy Scan"]
+        Static["Hadolint + actionlint + promtool"] --> Build
         Build --> Smoke["Hardened Smoke Test + SIGTERM Check"]
+        Smoke --> Publish["Multi-Arch Push to GHCR (SBOM + Provenance)"]
     end
 ```
 
@@ -72,8 +73,10 @@ flowchart LR
 
 ```text
 containerized-observability-service/
-├── .github/workflows/
-│   └── ci-cd.yml                          # Lint, tests, Docker build, smoke + SIGTERM check
+├── .github/
+│   ├── dependabot.yml                     # Weekly npm, Docker, and Actions updates
+│   └── workflows/
+│       └── ci-cd.yml                      # DevSecOps lint, tests, scan, smoke, and GHCR publish
 ├── monitoring/
 │   ├── grafana/
 │   │   ├── dashboards/
@@ -120,6 +123,7 @@ containerized-observability-service/
 ├── .dockerignore
 ├── .env.example
 ├── .gitignore
+├── .hadolint.yaml
 ├── Dockerfile
 ├── docker-compose.yml
 ├── eslint.config.js
@@ -237,23 +241,26 @@ docker run --rm --entrypoint promtool -v "${PWD}/monitoring:/etc/prometheus:ro" 
 
 ## CI/CD Pipeline
 
-Every push or pull request to `main` triggers [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml):
+Every push (`main` / `v*` tags) or pull request to `main` triggers [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml):
 
-1. **Lint & Unit/Integration Tests** (`ubuntu-latest`, Node 24):
-   - Runs `npm ci`, `npm run lint`, and `npm run test:coverage`.
-2. **Docker Build & Container Smoke Test** (`needs: lint-and-test`):
-   - Validates `docker-compose.yml` (`docker compose config --quiet`), Grafana dashboard JSON, and Prometheus config/alert rules (`promtool check config`, `check rules`, and `test rules`).
+1. **Lint, Audit & Tests** (`ubuntu-latest`, Node 24):
+   - Runs `npm ci`, `npm run lint`, `npm audit --omit=dev --audit-level=high`, and `npm run test:coverage`.
+2. **Static Config, Dockerfile & Alert Rule Checks** (parallel with job 1):
+   - Lints `Dockerfile` with **Hadolint** (`.hadolint.yaml`) and workflows with **actionlint**.
+   - Validates `docker-compose.yml` (`docker compose config --quiet`), Grafana dashboard JSON, and Prometheus config/alert rules (`promtool check config`, `check rules`, `test rules`).
+3. **Docker Build, Trivy Scan & Smoke Test** (`needs: [lint-and-test, static-checks]`):
    - Builds the multi-stage image with Buildx and GitHub Actions layer caching.
-   - Confirms the image runs as non-root `node` user.
-   - Runs the container with production hardening flags (`--read-only`, `--cap-drop ALL`, `no-new-privileges:true`, `--tmpfs /tmp`).
-   - Waits for Docker `HEALTHCHECK` (`healthy`), verifies `/health/live`, `/health/ready`, `X-Request-Id` echo, `/api/v1/items` CRUD, and `/metrics` output.
-   - Executes `docker stop --time 15` and asserts exit code `0` with graceful shutdown log verification.
+   - Scans OS packages and Node dependencies with **Trivy** (`CRITICAL`/`HIGH`, fixable CVEs fail the build).
+   - Confirms non-root `node` user, runs the container with full hardening flags (`--read-only`, `--cap-drop ALL`, `no-new-privileges:true`, `--tmpfs /tmp`), verifies Docker `HEALTHCHECK`, `/health/live`, `/health/ready`, `X-Request-Id` echo, `/api/v1/items` CRUD, `/metrics` output, and clean `SIGTERM` exit `0`.
+4. **Publish Multi-Arch Image to GHCR** (`main` pushes and `v*` tags only, `packages: write`):
+   - Publishes `linux/amd64` and `linux/arm64` images to `ghcr.io/akash1904-pandey/containerized-observability-service` with **SBOM** and **SLSA provenance** attestations via the built-in `GITHUB_TOKEN`.
 
 ---
 
 ## Future Enhancements
 
-- Add container vulnerability scanning (e.g., Trivy) and optional GHCR image publishing on version tags.
+- Add Kubernetes manifests (`k8s/`: `Deployment`, `Service`, `ServiceMonitor`, `PodDisruptionBudget`) validated with `kubeconform`.
 - Add Alertmanager routing for firing Prometheus alerts (Slack/email/webhook).
+- Add OpenTelemetry distributed tracing exported to Jaeger.
 - Migrate `prom-client` to `@prometheus-io/client`.
 - Replace the in-memory item store with a persistent database and wire its connectivity check into `/health/ready`.
